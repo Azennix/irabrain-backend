@@ -57,6 +57,28 @@ class ToolTriggerAnalyzer:
                 confidence=1.0,
                 reason="Exact numerical calculation requires calculator."
             )
+        # ==========================================
+        # IMAGE SEARCH REQUIREMENT
+        # ==========================================
+
+        if self._requires_image_search(text):
+
+            return ToolTriggerDecision(
+                should_use_tools=True,
+                confidence=1.0,
+                reason="Image retrieval is explicitly requested."
+            )
+        # ==========================================
+        # LIVE WEB SEARCH REQUIREMENT
+        # ==========================================
+
+        if self._requires_web_search(text):
+
+            return ToolTriggerDecision(
+                should_use_tools=True,
+                confidence=1.0,
+                reason="Live web search is required for current or explicitly searched information."
+            )
 
         # ==========================================
         # NORMAL CONVERSATION
@@ -199,3 +221,61 @@ class ToolTriggerAnalyzer:
             return True
 
         return False
+
+        # ==========================================
+    # WEB SEARCH DETECTION
+    # ==========================================
+
+    def _requires_web_search(self, text: str) -> bool:
+
+        normalized = text.lower().strip()
+
+        web_triggers = [
+            "search the web",
+            "search online",
+            "search internet",
+            "look up",
+            "find online",
+            "latest news",
+            "recent news",
+            "today's news",
+            "current news",
+            "latest updates",
+            "what happened today",
+            "right now",
+            "currently",
+            "latest",
+            "today",
+        ]
+
+        return any(trigger in normalized for trigger in web_triggers)
+
+    # ==========================================
+    # IMAGE SEARCH DETECTION
+    # ==========================================
+
+    def _requires_image_search(self, text: str) -> bool:
+
+        normalized = text.lower().strip()
+
+        image_triggers = [
+            "search images",
+            "search image",
+            "find images",
+            "find image",
+            "show me images",
+            "show me pictures",
+            "show pictures",
+            "show photos",
+            "find photos",
+            "search photos",
+            "pictures of",
+            "photos of",
+            "images of",
+            "image search",
+        ]
+
+        return any(
+            trigger in normalized
+            for trigger in image_triggers
+        )

@@ -64,6 +64,7 @@ class UsageTracker:
                 total_tokens=usage.total_tokens,
                 estimated_cost=usage.estimated_cost,
                 latency=usage.latency,
+                ttft=usage.ttft,
                 success=usage.success,
                 error=usage.error,
                 created_at=datetime.now(timezone.utc),

@@ -32,7 +32,8 @@ class ToolDecisionCoordinator:
     def __init__(
         self,
         registry: ToolRegistry,
-        llm_service: MemoryLLMService
+        llm_service: MemoryLLMService,
+        trigger_analyzer: ToolTriggerAnalyzer
     ):
 
         self.registry = registry
@@ -41,11 +42,13 @@ class ToolDecisionCoordinator:
                 "ToolDecisionCoordinator requires an LLM provider."
         )
 
-        self.trigger_analyzer = ToolTriggerAnalyzer()
+        self.trigger_analyzer = trigger_analyzer
 
         self.selector = ToolSelector(
             registry=registry,
-            llm_service=llm_service
+            llm_service=llm_service,
+            trigger_analyzer=self.trigger_analyzer
+
         )
 
     def decide(

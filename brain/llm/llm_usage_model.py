@@ -71,6 +71,10 @@ class LLMUsage(Base):
         Float,
         nullable=True
     )
+    ttft = Column(
+        Float,
+        nullable=True
+)
 
     success = Column(
         Boolean,

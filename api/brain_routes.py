@@ -1,8 +1,9 @@
-import asyncio
+﻿import asyncio
 from decimal import Decimal
+from sqlalchemy.orm import Session
 import inspect
 import json
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 import json
 from services.brain_service import BrainService
@@ -15,12 +16,14 @@ from api.schemas.brain_schema import (
     UpdateMemoryRequest,
     BrainBalanceResponse,
     )
+
 from brain.conversation.conversation_title_service import (
     generate_conversation_title,
 )
 from api.dependencies import (
     get_brain_service,
     get_brain_balance_service,
+    build_brain_balance_service,
 )
 from brain.recharge.balance_service import BrainBalanceService
 from brain.tier.entitlement.errors import TierEntitlementError
@@ -28,13 +31,15 @@ from brain.tier.capability_policy import CapabilityPolicy
 from brain.tier.capability_requirement import CapabilityRequirement
 from brain.tier.entitlement.service import TierEntitlementService
 from brain.tier.models import BrainTier
-from database.database import SessionLocal
+from database.database import SessionLocal, get_db
+from database.conversation.conversation_repository import ConversationRepository
 from brain.self_development.integration.core_integration_service import (
     CoreIntegrationService,
 )
 from brain.self_development.integration.self_development_factory import (
     create_self_development_gateway,
 )
+
 
 import asyncio
 import json
@@ -99,6 +104,22 @@ def _require_minimum_brain_balance(
                 ),
             },
         )
+
+def _check_balance_in_own_session(user_id: int) -> None:
+    db = SessionLocal()
+
+    try:
+        balance_service = build_brain_balance_service(db)
+
+        _require_minimum_brain_balance(
+            user_id=user_id,
+            balance_service=balance_service,
+        )
+
+        db.commit()
+
+    finally:
+        db.close()
 # =====================================================
 # CONVERSATIONS
 # =====================================================
@@ -131,9 +152,11 @@ def create_conversation(
 )
 def get_conversations(
     current_user=Depends(get_current_user),
-    brain_service: BrainService = Depends(get_brain_service)
+    db: Session = Depends(get_db),
 ):
-    return brain_service.get_user_conversations(
+    repository = ConversationRepository(db)
+
+    return repository.get_user_conversations(
         user_id=current_user.user_id
     )
 
@@ -294,17 +317,14 @@ def chat(
 def get_conversation_history(
     conversation_id: str | None = Query(default=None),
     current_user=Depends(get_current_user),
-    brain_service: BrainService = Depends(
-        get_brain_service
-    )
+    db: Session = Depends(get_db),
 ):
+    repository = ConversationRepository(db)
 
-    messages = (
-        brain_service
-        .get_conversation_history(
-            user_id=current_user.user_id,
-            conversation_id=conversation_id
-        )
+    messages = repository.get_recent_messages(
+        user_id=current_user.user_id,
+        conversation_id=conversation_id,
+        limit=100,
     )
 
     return {
@@ -322,7 +342,6 @@ def get_conversation_history(
             for message in messages
         ]
     }
-
 # =====================================================
 # MEMORY
 # =====================================================
@@ -428,15 +447,14 @@ def forget_memory(
 @router.post("/chat/stream")
 async def chat_stream(
     request: BrainChatRequest,
+    http_request: Request,
     current_user=Depends(get_current_user),
-    balance_service: BrainBalanceService = Depends(
-        get_brain_balance_service
-    ),
+    
 ):
-    _require_minimum_brain_balance(
-        user_id=current_user.user_id,
-        balance_service=balance_service,
-    )
+    await asyncio.to_thread(
+        _check_balance_in_own_session,
+        current_user.user_id,
+)
     event_queue: asyncio.Queue = asyncio.Queue()
     loop = asyncio.get_running_loop()
     stream_started_at = time.perf_counter()
@@ -445,15 +463,17 @@ async def chat_stream(
     # Capture plain values before entering the worker thread.
     stream_user_id = current_user.user_id
     stream_user_name = current_user.full_name
+    brain_runtime = http_request.app.state.brain_runtime
 
-    def on_visual_callback(payload):
+   
+    def on_images_callback(payload):
         try:
             loop.call_soon_threadsafe(
                 event_queue.put_nowait,
-                {"type": "visual", "payload": payload},
+                {"type": "images", "payload": payload},
             )
         except Exception as e:
-            print(f"[VISUAL CALLBACK ERROR] {e}")
+            print(f"[IMAGE SEARCH CALLBACK ERROR] {e}")
 
     def on_state_callback(state):
         try:
@@ -480,6 +500,7 @@ async def chat_stream(
             worker_service = BrainService(
                 db=worker_db,
                 core_integration_service=core_integration_service,
+                runtime=brain_runtime,
             )
 
             stream = worker_service.chat_stream(
@@ -491,7 +512,7 @@ async def chat_stream(
                 attachments=request.attachments,
                 workspace_mode=request.workspace_mode,
                 session_id=request.session_id,
-                on_visual=on_visual_callback,
+                on_images=on_images_callback,
                 on_state=on_state_callback,
             )
 
@@ -579,13 +600,15 @@ async def chat_stream(
                         f"data: {json.dumps({'text': event['payload']})}\n\n"
                     )
 
-                elif event_type == "visual":
+              
+
+                elif event_type == "images":
                     try:
-                        visual_json = json.dumps({"visual": event["payload"]})
-                        yield f"event: visual\ndata: {visual_json}\n\n"
+                        images_json = json.dumps({"images": event["payload"]})
+                        yield f"event: images\ndata: {images_json}\n\n"
                     except (TypeError, ValueError) as exc:
                         print(
-                            "[SSE VISUAL SERIALIZATION ERROR] "
+                            "[SSE IMAGE SERIALIZATION ERROR] "
                             f"{type(exc).__name__}: {exc}"
                         )
 

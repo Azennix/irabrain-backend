@@ -12,12 +12,16 @@ class CapabilityPolicy:
         Capability.MEMORY,
         Capability.REASONING,
         Capability.ANALYSIS,
+        Capability.BASIC_TOOLS,
+
 
     })
 
     # STARTER: daily brain (full recall, plans, short summaries)
     _STARTER = _FREE | {
         Capability.REASONING,
+        Capability.BASIC_TOOLS,
+
     }
 
     # BRAIN_MINI: study and notes (PDFs, questions from own notes, longer answers)
@@ -25,18 +29,22 @@ class CapabilityPolicy:
         Capability.ANALYSIS,
         Capability.DOCUMENT_ANALYSIS,
         Capability.LARGE_CONTEXT,
+        Capability.BASIC_TOOLS,
+
     }
 
     # BRAIN_ORION: think and build (strong model, coding, one-page site + preview)
     _BRAIN_ORION = _BRAIN_MINI | {
         Capability.DEEP_REASONING,
         Capability.CODING,
+        Capability.BASIC_TOOLS,
     }
 
     # THALAMUS: publish (multi-page sites, GitHub publish, live link)
     _THALAMUS = _BRAIN_ORION | {
         Capability.ADVANCED_CODING,
         Capability.TOOLS,
+        
     }
 
     # HIPPOCAMPUS: power user (strongest model, research, vision, deep analysis)
@@ -44,6 +52,7 @@ class CapabilityPolicy:
         Capability.DEEP_ANALYSIS,
         Capability.RESEARCH,
         Capability.VISION,
+        Capability.IMAGE_GENERATION,
     }
 
     # IRAOS: not in V1. Not granted to any tier yet.

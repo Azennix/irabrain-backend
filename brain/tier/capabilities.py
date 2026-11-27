@@ -17,8 +17,10 @@ class Capability(str, Enum):
 
     RESEARCH = "research"
     VISION = "vision"
+    IMAGE_GENERATION = "image_generation"
     DOCUMENT_ANALYSIS = "document_analysis"
-
+    
+    BASIC_TOOLS = "basic_tools"
     TOOLS = "tools"
     BROWSER = "browser"
     COMPUTER_USE = "computer_use"

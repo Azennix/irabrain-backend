@@ -4,8 +4,22 @@ from brain.tier.capability_requirement import CapabilityRequirement
 
 class CapabilityResolver:
 
+    BASIC_TOOL_NAMES = {
+        "calculator",
+        "image_search",
+    }
+
+    ADVANCED_TOOL_NAMES = {
+        "web_search",
+    }
+
     @staticmethod
-    def resolve(analysis, intent) -> CapabilityRequirement:
+    def resolve(
+        analysis,
+        intent,
+        tool_name=None,
+    ) -> CapabilityRequirement:
+
         if analysis is None:
             raise ValueError("Message analysis is required.")
 
@@ -14,10 +28,30 @@ class CapabilityResolver:
 
         # Tool-dependent requests
         if intent.requires_tool:
-            return CapabilityRequirement(
-                capability=Capability.TOOLS,
-                confidence=intent.confidence,
+
+            # No tool was actually selected
+            if not tool_name:
+                return CapabilityRequirement(
+                    capability=Capability.BASIC_CHAT,
+                    confidence=intent.confidence,
+                )
+
+            # Basic tools
+            if tool_name in CapabilityResolver.BASIC_TOOL_NAMES:
+                return CapabilityRequirement(
+                    capability=Capability.BASIC_TOOLS,
+                    confidence=intent.confidence,
+                )
+
+            # Explicitly recognized advanced tools
+            if tool_name in CapabilityResolver.ADVANCED_TOOL_NAMES:
+                return CapabilityRequirement(
+                    capability=Capability.TOOLS,
+                    confidence=intent.confidence,
             )
+
+            # Unknown tools: default-deny
+            raise ValueError(f"Unrecognized tool: {tool_name}")
 
         # Reasoning-dependent requests
         if intent.requires_reasoning:

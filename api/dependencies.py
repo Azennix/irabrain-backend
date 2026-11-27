@@ -1,5 +1,6 @@
 import time
-from fastapi import Depends
+from fastapi import Depends, Request
+
 from sqlalchemy.orm import Session
 from database.user_repository import UserRepository
 from database.dependencies import get_db
@@ -74,35 +75,26 @@ from brain.subscription.service import SubscriptionService
 
 
 def get_brain_service(
+    request: Request,
     db: Session = Depends(get_db),
 ) -> BrainService:
-    started_at = time.perf_counter()
-    self_development_gateway = create_self_development_gateway()
-    gateway_ready_at = time.perf_counter()
 
-    core_integration_service = CoreIntegrationService(
-        signal_handler=self_development_gateway.process,
-    )
-    integration_ready_at = time.perf_counter()
+    runtime = request.app.state.brain_runtime
+
+    core_integration_service = request.app.state.core_integration_service
+
     service = BrainService(
         db=db,
         core_integration_service=core_integration_service,
-    )
-    service_ready_at = time.perf_counter()
-    print(
-        "[BRAIN INIT TIMING] "
-        f"gateway={gateway_ready_at - started_at:.3f}s | "
-        f"integration={integration_ready_at - gateway_ready_at:.3f}s | "
-        f"service_and_orchestrator={service_ready_at - integration_ready_at:.3f}s | "
-        f"total={service_ready_at - started_at:.3f}s"
+        runtime=runtime,
     )
 
     return service
 
-
-def get_brain_balance_service(
-    db: Session = Depends(get_db),
+def build_brain_balance_service(
+    db: Session,
 ) -> BrainBalanceService:
+
     free_brain_repository = FreeBrainEntitlementRepository(db)
 
     free_brain_service = FreeBrainEntitlementService(
@@ -111,13 +103,19 @@ def get_brain_balance_service(
         consumption_policy=FreeBrainConsumptionPolicy(),
     )
 
-
     return BrainBalanceService(
         wallet_repository=BrainWalletRepository(db),
         free_brain_service=free_brain_service,
         user_repository=UserRepository(db),
         tier_capacity_repository=TierBrainCapacityRepository(db),
     )
+
+
+def get_brain_balance_service(
+    db: Session = Depends(get_db),
+) -> BrainBalanceService:
+
+    return build_brain_balance_service(db)
 
 
 def get_payment_service(

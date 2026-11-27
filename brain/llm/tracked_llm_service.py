@@ -82,6 +82,7 @@ class TrackedLLMService(LLMService):
         user_id = request_context.user_id
 
         start_time = time.perf_counter()
+        first_token_time = None
 
         try:
 
@@ -196,6 +197,7 @@ class TrackedLLMService(LLMService):
     ):
 
         start_time = time.perf_counter()
+        first_token_time = None
 
         request_id = (
             request_context.request_id
@@ -228,6 +230,9 @@ class TrackedLLMService(LLMService):
             # -------------------------------------------------
 
             for chunk in stream:
+                if first_token_time is None:
+                   first_token_time = time.perf_counter()
+
                 yield chunk
 
             # -------------------------------------------------
@@ -361,6 +366,11 @@ class TrackedLLMService(LLMService):
                     total_tokens=total_tokens,
                     estimated_cost=execution_cost,
                     latency=latency,
+                    ttft=(
+                        first_token_time - start_time
+                        if first_token_time is not None
+                        else None
+                    ),
                     success=True,
                 )
             )
@@ -400,6 +410,7 @@ class TrackedLLMService(LLMService):
         import json
 
         start_time = time.perf_counter()
+        
 
         provider_method = getattr(
             self.provider,

@@ -83,3 +83,4 @@ urllib3==2.8.0
 uvicorn==0.24.0
 
 resend==2.50.0
+google-genai==3.3.0

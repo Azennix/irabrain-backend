@@ -10,7 +10,15 @@ from services.guest_session_service import guest_session_service
 import asyncio
 import json
 import time
+from database.database import SessionLocal
 
+from brain.self_development.integration.core_integration_service import (
+    CoreIntegrationService,
+)
+
+from brain.self_development.integration.self_development_factory import (
+    create_self_development_gateway,
+)
 from fastapi.responses import StreamingResponse
 
 from concurrent.futures import ThreadPoolExecutor
@@ -82,7 +90,6 @@ def guest_chat(
 async def guest_chat_stream(
     request: GuestChatRequest,
     http_request: Request,
-    brain_service: BrainService = Depends(get_brain_service),
 ):
     client_ip = (
         http_request.client.host
@@ -111,11 +118,7 @@ async def guest_chat_stream(
     event_queue = asyncio.Queue()
     executor = stream_executor
 
-    def on_visual(payload):
-        loop.call_soon_threadsafe(
-            event_queue.put_nowait,
-            {"type": "visual", "payload": payload},
-        )
+    
 
     def on_state(state):
         loop.call_soon_threadsafe(
@@ -123,52 +126,89 @@ async def guest_chat_stream(
             {"type": "state", "payload": state},
         )
 
+    brain_runtime = http_request.app.state.brain_runtime
+
 
     def run_brain():
+        worker_db = SessionLocal()
+        worker_service = None
+
         try:
-            for chunk in brain_service.guest_chat_stream(
+            self_development_gateway = create_self_development_gateway()
+
+            core_integration_service = CoreIntegrationService(
+                signal_handler=self_development_gateway.process,
+        )
+
+        # Dedicated database session owned by this worker.
+            worker_service = BrainService(
+                db=worker_db,
+                core_integration_service=core_integration_service,
+                runtime=brain_runtime,
+        )
+
+            for chunk in worker_service.guest_chat_stream(
                 query=request.query,
                 session_id=request.session_id,
-                on_visual=on_visual,
                 on_state=on_state,
-            ):
+        ):
                 loop.call_soon_threadsafe(
                     event_queue.put_nowait,
                     {"type": "chunk", "payload": chunk},
-                )
+            )
 
             turns_used = guest_session_service.get_turn_count(
                 request.session_id
-            )
+        )
+
             turns_remaining = max(0, 5 - turns_used)
+
+            worker_db.commit()
 
             loop.call_soon_threadsafe(
                 event_queue.put_nowait,
                 {
-                    "type": "metadata",
-                    "payload": {
-                        "turns_used": turns_used,
-                        "turns_remaining": turns_remaining,
-                    },
+                   "type": "metadata",
+                   "payload": {
+                       "turns_used": turns_used,
+                       "turns_remaining": turns_remaining,
                 },
-            )
+            },
+        )
 
             loop.call_soon_threadsafe(
                 event_queue.put_nowait,
                 {"type": "text_complete"},
-            )
+        )
 
         except Exception as exc:
+            worker_db.rollback()
+
             loop.call_soon_threadsafe(
                 event_queue.put_nowait,
                 {"type": "error", "payload": str(exc)},
-            )
+        )
 
         finally:
-            loop.call_soon_threadsafe(
-                event_queue.put_nowait,
-                {"type": "complete"},
-            )
+            print("[GUEST STREAM] Entering worker cleanup")
+
+            try:
+                if worker_service is not None:
+                    print("[GUEST STREAM] Closing worker_service...")
+                    worker_service.close()
+                    print("[GUEST STREAM] worker_service closed")
+            except Exception as exc:
+                print(f"[GUEST SERVICE CLOSE ERROR] {exc}")
+            finally:
+                print("[GUEST STREAM] Closing worker DB...")
+                worker_db.close()
+                print("[GUEST STREAM] Worker DB closed")
+
+                loop.call_soon_threadsafe(
+                    event_queue.put_nowait,
+                    {"type": "complete"},
+            ) 
+                print("[GUEST STREAM] COMPLETE event queued")
 
 
 

@@ -1,6 +1,6 @@
 from collections import OrderedDict
 from threading import RLock
-
+import time
 from brain.embeddings.embedding_service import EmbeddingService
 
 from brain.retrieval.concept import Concept
@@ -40,6 +40,7 @@ class ConceptExtractor:
         self,
         text: str
     ) -> ConceptExtractionResult:
+        total_started = time.perf_counter()
 
         text = text.strip()
 
@@ -52,6 +53,8 @@ class ConceptExtractor:
             cached_result = self._concept_cache.get(cache_key)
             if cached_result is not None:
                 self._concept_cache.move_to_end(cache_key)
+                total_ms = (time.perf_counter() - total_started) * 1000
+                print(f"[CONCEPT] cache=HIT total={total_ms:.2f}ms")
                 return self._copy_result(cached_result)
 
         prompt = f"""
@@ -91,6 +94,9 @@ Return an empty concepts array if there are no meaningful concepts.
             prompt=prompt,
             temperature=0.0
         )
+        llm_started = time.perf_counter()
+        llm_ms = (time.perf_counter() - llm_started) * 1000
+        print(f"[CONCEPT] llm={llm_ms:.2f}ms")
 
         result = ConceptExtractionResult()
 
@@ -119,10 +125,13 @@ Return an empty concepts array if there are no meaningful concepts.
                 confidence = 0.0
 
             valid_concepts.append((concept_text, confidence))
+        embedding_started = time.perf_counter()
 
         embeddings = self.embedding_service.generate_batch(
             [text for text, _ in valid_concepts]
         )
+        embedding_ms = (time.perf_counter() - embedding_started) * 1000
+        print(f"[CONCEPT] embeddings={embedding_ms:.2f}ms")
 
         for (concept_text, confidence), embedding in zip(
             valid_concepts,
@@ -143,4 +152,13 @@ Return an empty concepts array if there are no meaningful concepts.
             while len(self._concept_cache) > self.CONCEPT_CACHE_MAX_SIZE:
                 self._concept_cache.popitem(last=False)
 
+            total_ms = (time.perf_counter() - total_started) * 1000
+
+            print(
+                 f"[CONCEPT] cache=MISS "
+                f"llm={llm_ms:.2f}ms "
+                f"embeddings={embedding_ms:.2f}ms "
+                f"total={total_ms:.2f}ms"
+)
+        
         return result

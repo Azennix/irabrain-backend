@@ -51,6 +51,23 @@ class DeepSeekService(LLMService):
 
         self.last_stream_response: LLMResponse | None = None
 
+
+    @staticmethod
+    def _thinking_disabled_kwargs(kwargs: dict[str, Any]) -> dict[str, Any]:
+        request_kwargs = dict(kwargs)
+
+        extra_body = dict(
+            request_kwargs.pop("extra_body", {}) or {}
+        )
+
+        extra_body["thinking"] = {
+            "type": "disabled"
+        }
+
+        request_kwargs["extra_body"] = extra_body
+
+        return request_kwargs
+
     # =========================================================
     # NORMAL GENERATION
     # =========================================================
@@ -87,7 +104,8 @@ class DeepSeekService(LLMService):
             "model": self.model,
             "messages": messages,
             "stream": False,
-            **kwargs,
+            **self._thinking_disabled_kwargs(kwargs),
+            
         }
 
         if max_tokens is not None:
@@ -154,7 +172,8 @@ class DeepSeekService(LLMService):
             messages=messages,
             stream=True,
             stream_options={"include_usage": True},
-            **kwargs,
+            **self._thinking_disabled_kwargs(kwargs),
+            
     )
 
         full_content = ""
@@ -235,13 +254,18 @@ class DeepSeekService(LLMService):
             messages.append({"role": "system", "content": system_prompt})
         messages.append({"role": "user", "content": prompt})
 
+        request_kwargs = self._thinking_disabled_kwargs(kwargs)
+
+        # Prevent duplicate temperature argument
+        request_kwargs.pop("temperature", None)
+
         response = self.client.chat.completions.create(
             model=self.model,
             messages=messages,
             response_format={"type": "json_object"},
             stream=False,
             temperature=temperature,
-            **kwargs,
+            **request_kwargs,
         )
 
         content = response.choices[0].message.content or "{}"

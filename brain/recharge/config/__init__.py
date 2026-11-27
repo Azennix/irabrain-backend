@@ -1,5 +1,11 @@
 from brain.recharge.config.pricing import (
     DeepSeekCostConfig,
+    OpenAIModelPricing,
+    OpenAICostConfig,
+    ClaudeModelPricing,
+    ClaudeCostConfig,
+    GeminiImageModelPricing,
+    GeminiImageCostConfig,
     BrainUnitConfig,
     FreeBrainConfig,
     BrainRechargeConfig,
@@ -8,6 +14,12 @@ from brain.recharge.config.pricing import (
 
 __all__ = [
     "DeepSeekCostConfig",
+    "OpenAIModelPricing",
+    "OpenAICostConfig",
+    "ClaudeModelPricing",
+    "ClaudeCostConfig",
+    "GeminiImageModelPricing",
+    "GeminiImageCostConfig",
     "BrainRechargeConfig",
     "BrainUnitConfig",
     "FreeBrainConfig",

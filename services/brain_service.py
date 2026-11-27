@@ -13,15 +13,19 @@ class BrainService:
         self,
         db: Session,
         core_integration_service: CoreIntegrationService | None = None,
+        runtime=None,
     ):
         self.core_integration_service = (
             core_integration_service
             or CoreIntegrationService()
+            
     )
+        self.runtime = runtime
 
         self.orchestrator = BrainOrchestrator(
             db=db,
             core_integration_service=self.core_integration_service,
+            runtime=self.runtime,
         )
         self.attachment_processor = AttachmentProcessor()
 
@@ -75,8 +79,8 @@ class BrainService:
         attachments: list | None = None,
         workspace_mode: str = "personal",
         session_id: str | None = None,
-        on_visual=None,
         on_state=None,
+        on_images=None,
     ):
         processed_attachments = [
             self.attachment_processor.process_attachment(
@@ -100,8 +104,8 @@ class BrainService:
 
         yield from self.orchestrator.process_stream(
             request=request,
-            on_visual=on_visual,
             on_state=on_state,
+            on_images=on_images,
         )
 
     def guest_chat(
@@ -129,7 +133,6 @@ class BrainService:
         self,
         query: str,
         session_id: str,
-        on_visual=None,
         on_state=None,
     ):
         request = BrainRequest(
@@ -143,7 +146,6 @@ class BrainService:
 
         yield from self.orchestrator.process_stream(
             request=request,
-            on_visual=on_visual,
             on_state=on_state,
         )
 

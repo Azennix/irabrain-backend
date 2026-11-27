@@ -22,8 +22,37 @@ from middleware.request_size_limit import RequestSizeLimitMiddleware
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    print("[IRABRAIN] Application starting...")
 
-    yield
+    from brain.runtime.brain_runtime import BrainRuntime
+
+    from brain.self_development.integration.core_integration_service import (
+        CoreIntegrationService,
+    )
+    from brain.self_development.integration.self_development_factory import (
+        create_self_development_gateway,
+    )
+
+    app.state.brain_runtime = BrainRuntime()
+
+    app.state.self_development_gateway = create_self_development_gateway()
+
+    app.state.core_integration_service = CoreIntegrationService(
+        signal_handler=app.state.self_development_gateway.process,
+    )
+
+    print("[IRABRAIN] BrainRuntime initialized.")
+    print("[IRABRAIN] SelfDevelopmentGateway initialized.")
+    print("[IRABRAIN] CoreIntegrationService initialized.")
+
+    try:
+        yield
+    finally:
+        print("[IRABRAIN] Application shutting down...")
+
+        app.state.core_integration_service = None
+        app.state.self_development_gateway = None
+        app.state.brain_runtime = None
 
 
 app = FastAPI(

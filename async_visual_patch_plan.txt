@@ -1,0 +1,2 @@
+Preflight passed. Ready to implement the async visual worker.
+The implementation must preserve tracked LLM usage, use an independent database session, save the assistant message before visual generation, and deliver visual events independently of text completion.

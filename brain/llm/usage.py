@@ -22,6 +22,7 @@ class LLMUsageRecord:
 
     estimated_cost: float | None = None
     latency: float | None = None
+    ttft: float | None = None
 
     success: bool = True
     error: str | None = None

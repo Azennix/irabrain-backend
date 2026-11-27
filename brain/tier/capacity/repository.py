@@ -16,15 +16,20 @@ class TierBrainCapacityRepository:
     def get(
         self,
         user_id: int,
+        for_update: bool = False,
     ) -> TierBrainCapacity | None:
-        model = (
+
+        query = (
             self._session.query(TierBrainCapacityModel)
             .filter(
                 TierBrainCapacityModel.user_id == user_id
-            )
-            .with_for_update()
-            .first()
         )
+    )
+
+        if for_update:
+            query = query.with_for_update()
+
+        model = query.first()
 
         if model is None:
             return None
@@ -34,9 +39,9 @@ class TierBrainCapacityRepository:
             tier=BrainTier(model.tier),
             allowance=Decimal(model.allowance),
             consumed=Decimal(model.consumed),
-            period_started_at=self._ensure_utc(
-                model.period_started_at
-            ),
+             period_started_at=self._ensure_utc(
+                 model.period_started_at
+        ),
             period_ends_at=self._ensure_utc(
                 model.period_ends_at
             ),

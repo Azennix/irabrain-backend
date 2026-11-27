@@ -44,7 +44,7 @@ class PersistentTierCapacityService:
                 "user_id must be greater than zero."
             )
 
-        capacity = self._repository.get(user_id)
+        capacity = self._repository.get(user_id,for_update=True,)
 
         if capacity is None:
             raise ValueError(

@@ -2,7 +2,7 @@ from brain.base.brain_request import BrainRequest
 from brain.llm.memory_llm_service import MemoryLLMService
 from brain.tools.tool_decision import ToolDecision
 from brain.tools.tool_registry import ToolRegistry
-
+from brain.tools.tool_trigger_analyzer import ToolTriggerAnalyzer
 
 class ToolSelector:
 
@@ -21,15 +21,19 @@ class ToolSelector:
     def __init__(
         self,
         registry: ToolRegistry,
-        llm_service: MemoryLLMService
+        llm_service: MemoryLLMService,
+        trigger_analyzer: ToolTriggerAnalyzer
+    
     ):
         self.registry = registry
+        
 
         if llm_service is None:
             raise ValueError(
                 "ToolSelector requires an LLM provider."
             )
         self.llm_service = llm_service
+        self.trigger_analyzer = trigger_analyzer
 
     def select(
         self,
@@ -37,6 +41,39 @@ class ToolSelector:
     ) -> ToolDecision:
 
         tools = self.registry.list_tools()
+
+
+        # ==========================================
+        # EXPLICIT IMAGE SEARCH ROUTING
+        # ==========================================
+
+        if self.trigger_analyzer._requires_image_search(request.query):
+
+            if "image_search" in tools:
+
+                return ToolDecision(
+                    requires_tool=True,
+                    tool_name="image_search",
+                    confidence=1.0,
+                    reason="Explicit image search request detected."
+                )
+
+        # ==========================================
+        # EXPLICIT WEB SEARCH ROUTING
+        # ==========================================
+
+
+
+        if self.trigger_analyzer._requires_web_search(request.query):
+
+            if "web_search" in tools:
+
+                return ToolDecision(
+                    requires_tool=True,
+                    tool_name="web_search",
+                    confidence=1.0,
+                    reason="Explicit web search request detected."
+                )
 
         if not tools:
 

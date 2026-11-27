@@ -1,12 +1,8 @@
-import time
 import threading
+import time
 from uuid import uuid4
 from brain.retrieval.hybrid_retriever import HybridRetriever
 from brain.memory.importance_scorer import MemoryImportanceScorer
-
-
-from brain.visual.visual_service import VisualIntelligenceService
-from brain.llm.llm_request_context import LLMRequestContext
 
 
 from database.user_repository import UserRepository
@@ -31,7 +27,6 @@ from brain.llm.llm_factory import LLMFactory
 from brain.llm.memory_llm_service import MemoryLLMService
 from brain.llm.usage_tracker import UsageTracker
 from brain.llm.deepseek_service import DeepSeekService
-from brain.llm.llm_request_context import LLMRequestContext
 
 
 from decimal import Decimal
@@ -46,6 +41,10 @@ from brain.recharge.cost.passthrough_cost_source import (
 )
 from brain.recharge.settlement import BrainUsageSettlementService
 from brain.recharge.usage_adapter import LLMUsageToBrainUsageAdapter
+
+
+
+
 from brain.recharge.wallet.repository import BrainWalletRepository
 from brain.recharge.wallet.service import BrainWalletService
 from brain.recharge.wallet.transaction_repository import (
@@ -55,6 +54,15 @@ from brain.recharge.wallet.transaction_repository import (
 from brain.recharge.cost.deepseek_cost_source import (
     DeepSeekCostSource,
 )
+from brain.recharge.cost.openai_cost_source import (
+    OpenAICostSource,
+)
+from brain.recharge.cost.claude_cost_source import (
+    ClaudeCostSource,
+)
+
+
+
 from brain.recharge.wallet.wallet_operations import BrainWalletOperations
 from brain.recharge.config import DEV_BRAIN_RECHARGE_CONFIG
 from brain.recharge.entitlement.consumption import (
@@ -84,6 +92,10 @@ from brain.tier.capacity.capacity_service import (
 from brain.tier.capacity.repository import (
     TierBrainCapacityRepository,
 )
+from brain.tier.capabilities import Capability
+from brain.tier.capability_requirement import CapabilityRequirement
+
+
 
 from brain.context.context_model import Context
 from brain.context.context_builder import ContextBuilder
@@ -116,14 +128,23 @@ from brain.tier.entitlement.errors import TierEntitlementError
 
 from brain.reasoning.engine import ReasoningEngine
 
-
+from brain.image_search.image_search_tool import ImageSearchTool
 from brain.tools.tool_registry import ToolRegistry
 from brain.tools.tool_executor import ToolExecutor
 from brain.tools.tool_pipeline import ToolPipeline
+
 from brain.tools.tool_decision_coordinator import ToolDecisionCoordinator
+from brain.web_intelligence.web_search_tool import WebSearchTool
 from brain.tools.calculator_tool import CalculatorTool
 from brain.tools.tool_call_builder import ToolCallBuilder
 from brain.tools.tool_argument_extractor import ToolArgumentExtractor
+from brain.tools.tool_trigger_analyzer import ToolTriggerAnalyzer
+
+from brain.vision.config import VisionSettings
+from brain.vision.factory import VisionProviderFactory
+from brain.attachments.understanding_pipeline import AttachmentUnderstandingPipeline
+
+
 
 from brain.language.language_pipeline import LanguagePipeline
 
@@ -177,10 +198,7 @@ from brain.llm.llm_telemetry_signal_evaluator import (
 from brain.llm.usage_record_handler import (
     LLMUsageRecordHandler,
 )
-from brain.chat.response_blocks import (
-    build_response_payload,
-    make_visual_block,
-)
+
 
 
 class BrainOrchestrator:
@@ -202,12 +220,21 @@ class BrainOrchestrator:
     # INITIALIZATION
     # =====================================================
 
-    def __init__(self, db,
-                 core_integration_service: CoreIntegrationService | None = None,):
+    def __init__(
+        self,
+        db,
+        core_integration_service:
+        CoreIntegrationService |
+        None = None,
+        runtime=None,
+        ):
+        self.db = db
+        self.runtime = runtime
+
 
         print("\n")
         print("=" * 70)
-        print("              IRABRAIN ORCHESTRATOR INITIALIZING")
+        print("IRABRAIN ORCHESTRATOR INITIALIZING")
         print("=" * 70)
 
         # =================================================
@@ -250,11 +277,31 @@ class BrainOrchestrator:
 
         self.registry = EngineRegistry()
 
-        self.capability_resolver = CapabilityResolver()
-        self.model_registry = create_default_model_registry()
-        self.model_router = ModelRouter(self.model_registry)
-        self.tier_entitlement_service = TierEntitlementService()
-        self.tier_entitlement_validator = TierEntitlementValidator()
+        if self.runtime is not None:
+            self.capability_resolver = self.runtime.capability_resolver
+            self.model_registry = self.runtime.model_registry
+            self.model_router = self.runtime.model_router
+            self.language_pipeline = self.runtime.language_pipeline
+        else:
+            self.capability_resolver = CapabilityResolver()
+            self.model_registry = create_default_model_registry()
+            self.model_router = ModelRouter(self.model_registry)
+
+            print("\n[5] Initializing language pipeline...")
+            self.language_pipeline = LanguagePipeline()            
+            print("[OK] LanguagePipeline initialized")
+
+        if self.runtime is not None:
+            self.tier_entitlement_service = (
+                self.runtime.tier_entitlement_service
+    )
+            self.tier_entitlement_validator = (
+                self.runtime.tier_entitlement_validator
+    )
+        else:
+
+            self.tier_entitlement_service = TierEntitlementService()
+            self.tier_entitlement_validator = TierEntitlementValidator()
 
 
 
@@ -266,17 +313,31 @@ class BrainOrchestrator:
         # =================================================
 
         print("\n[4] Initializing tool system...")
+        if self.runtime is not None:
+            self.tool_registry = self.runtime.tool_registry
+        else:
 
-        self.tool_registry = ToolRegistry()
+            self.tool_registry = ToolRegistry()
 
-        self.tool_registry.register(
+            self.tool_registry.register(
             CalculatorTool()
+        )
+            self.tool_registry.register(
+            WebSearchTool()
+        )  
+            self.tool_registry.register(
+            ImageSearchTool()
         )
 
         self.tool_decision_coordinator = (
             ToolDecisionCoordinator(
                 registry=self.tool_registry,
                 llm_service=self.llm_service,
+                trigger_analyzer=(
+                    self.runtime.tool_trigger_analyzer
+                    if self.runtime is not None
+                    else ToolTriggerAnalyzer()
+        )
 
             )
         )
@@ -292,14 +353,18 @@ class BrainOrchestrator:
             extractor=self.tool_argument_extractor
         )
 
-        self.tool_executor = ToolExecutor(
-            self.tool_registry
-        )
+        if self.runtime is not None:
+            self.tool_executor = self.runtime.tool_executor
+        else:
+            self.tool_executor = ToolExecutor(self.tool_registry)
 
-        self.tool_pipeline = ToolPipeline(
-            registry=self.tool_registry,
-            executor=self.tool_executor
-        )
+        if self.runtime is not None:
+            self.tool_pipeline = self.runtime.tool_pipeline
+        else:
+            self.tool_pipeline = ToolPipeline(
+                registry=self.tool_registry,
+                executor=self.tool_executor
+    )
 
         print("[OK] ToolRegistry initialized")
         print("[OK] CalculatorTool registered")
@@ -315,7 +380,6 @@ class BrainOrchestrator:
 
         print("\n[5] Initializing language pipeline...")
 
-        self.language_pipeline = LanguagePipeline()
 
         print("[OK] LanguagePipeline initialized")
 
@@ -366,23 +430,51 @@ class BrainOrchestrator:
 
         self.cost_resolver = ExecutionCostResolver(
             sources=[
-
                 DeepSeekCostSource(
                     input_cost_per_million=(
                         recharge_config.deepseek.input_cost_per_million
-    ),
+            ),
                     output_cost_per_million=(
                         recharge_config.deepseek.output_cost_per_million
-    ),
+            ),
                     cached_input_cost_per_million=(
-                         recharge_config.deepseek.cached_input_cost_per_million
-    ),
+                        recharge_config.deepseek.cached_input_cost_per_million
+            ),
                     version=recharge_config.deepseek.version,
-),
+        ),
+                *(
+            [
+                    OpenAICostSource(
+                        model_pricing=recharge_config.openai.models,
+                        version=recharge_config.openai.version,
+                )
+            ]
+                if recharge_config.openai is not None
+                else []
+        ),
+            *(
+            [
+                    ClaudeCostSource(
+                        model_pricing=recharge_config.claude.models,
+                        version=recharge_config.claude.version,
+                )
+            ]
+                if recharge_config.claude is not None
+                else []
+        ),
+
+        
     ]
 )
+        vision_settings = VisionSettings.from_env()
+        self.attachment_understanding = AttachmentUnderstandingPipeline(
+            vision_service=VisionProviderFactory.create_service(vision_settings),
+            max_images=vision_settings.max_images_per_message,
+)
 
-        brain_unit_calculator = BrainUnitCalculator(
+
+
+        self.brain_unit_calculator = BrainUnitCalculator(
             policy=CostBasedBrainUnitPolicy(
                 unit_cost=recharge_config.brain_units.unit_cost,
                 version=recharge_config.brain_units.version,
@@ -419,16 +511,17 @@ class BrainOrchestrator:
             self.session
 )
 
-        settlement_service = BrainUsageSettlementService(
+        self.settlement_service = BrainUsageSettlementService(
             cost_resolver=self.cost_resolver,
             wallet_operations=wallet_operations,
             included_capacity_service=included_capacity_service,
             settlement_repository=settlement_repository,
 )
-
+        
+        
         brain_usage_adapter = LLMUsageToBrainUsageAdapter(
-            settlement_service=settlement_service,
-            unit_calculator=brain_unit_calculator,
+            settlement_service=self.settlement_service,
+            unit_calculator=self.brain_unit_calculator,
 )
 
         usage_handler = LLMUsageRecordHandler(
@@ -793,8 +886,10 @@ class BrainOrchestrator:
         self,
         request: BrainRequest,
         conversation_history=None,
-        on_visual=None,
+        
         on_state=None,
+        on_images=None,
+
     ):
         def emit(s):
             print(f"[REAL PIPELINE] {s}")
@@ -803,6 +898,7 @@ class BrainOrchestrator:
                 except: pass
 
 
+        stream_started_at = time.perf_counter()
 
         print("\n")
         print("=" * 70)
@@ -812,6 +908,18 @@ class BrainOrchestrator:
         print("\n[REQUEST]")
         print("User ID :", request.user_id)
         print("Query   :", request.query)
+
+
+        def timed(stage_name, func, *args, **kwargs):
+            start = time.perf_counter()
+
+            result = func(*args, **kwargs)
+
+            elapsed_ms = (time.perf_counter() - start) * 1000
+
+            print(f"[LATENCY] {stage_name}: {elapsed_ms:.2f} ms")
+
+            return result
 
        # =================================================
        # 1. SAVE USER MESSAGE
@@ -874,6 +982,7 @@ class BrainOrchestrator:
                             "mime_type": (a.get("mime_type") if isinstance(a, dict) else getattr(a, "mime_type", None)),
                             "page_count": (a.get("page_count") if isinstance(a, dict) else getattr(a, "page_count", None)),
                             "status": (a.get("status") if isinstance(a, dict) else getattr(a, "status", None)),
+                            "thumbnail": (a.get("thumbnail") if isinstance(a, dict) else getattr(a, "thumbnail", None)),
                         }
                         for a in (request.attachments or [])
                         if (a.get("name") if isinstance(a, dict) else getattr(a, "name", None))
@@ -889,10 +998,46 @@ class BrainOrchestrator:
 
 
         # =================================================
+        # 1.5 ATTACHMENT UNDERSTANDING - RIGHT AFTER SAVE
+        # =================================================
+        # Image mundhe ardham chesukunte, Analysis / Memory /
+        # Reasoning / Chat anni image tho ne run avthai.
+        # Adhe scalable product flow.
+
+        print("\n========== 1.5 ATTACHMENT UNDERSTANDING ==========")
+
+# ✅ Attachment lekapothe ee step motham skip - 2 sec save avthadhi
+        has_image = any(
+            (a.get("type") == "image" if isinstance(a, dict) else getattr(a, "type", None) == "image")
+            or str(a.get("mime_type") or getattr(a, "mime_type", None) or "").startswith("image/")
+            for a in (request.attachments or [])
+)
+
+        if has_image:
+            emit("understanding_image")
+
+            _tier = "FREE" if workspace_mode == "guest" else str(
+                self.user_repository.get_brain_tier(request.user_id)
+    )
+
+            request.attachments = self.attachment_understanding.process(
+                attachments=request.attachments,
+                query=request.query,
+                user_id=str(request.user_id),
+                brain_tier=_tier,
+    )
+            print("[OK] Attachment understanding complete")
+        else:
+            print("[SKIP] No image attachment - understanding skipped")
+
+
+        # =================================================
         # 2. MESSAGE ANALYSIS
         # =================================================
         emit("analyzing")
-        semantic_result = self.message_analyzer.analyze(
+        semantic_result = timed(
+            "MessageAnalyzer",
+            self.message_analyzer.analyze,
             request=request,
             conversation_history=conversation_history,
 )
@@ -912,27 +1057,33 @@ class BrainOrchestrator:
         # 4. MEMORY RETRIEVAL
         # =================================================
 
-        print("\n")
-        print("========== 4. MEMORY RETRIEVAL ==========")
-
-        workspace_mode = request.metadata.get(
-            "workspace_mode",
-            "personal"
-)
-
-        if workspace_mode in ("private", "guest"):
-
-            print(f"[{workspace_mode.upper()} SPACE] Memory retrieval skipped")
+        if (
+            workspace_mode in ("private", "guest")
+            or not analysis.should_enter_memory_pipeline
+        ):
 
             memories = []
+
+            if workspace_mode in ("private", "guest"):
+                print(
+                    f"[{workspace_mode.upper()} SPACE] "
+                    "Memory retrieval skipped"
+                )
+            else:
+                print(
+                    "[MEMORY] Retrieval skipped — "
+                    "memory pipeline not required"
+                )
 
         else:
             emit("retrieving")
 
-            memories = self.hybrid_retriever.retrieve(
+            memories = timed(
+                "HybridRetriever",
+                self.hybrid_retriever.retrieve,
                 user_id=request.user_id,
-                query=request.query
-    )
+                query=request.query,
+            )
 
          # =================================================
             # 4.1 NOTES RETRIEVAL
@@ -950,7 +1101,9 @@ class BrainOrchestrator:
 
         else:
 
-            notes = self.note_retriever.retrieve(
+            notes = timed(
+                "NoteRetriever",
+                self.note_retriever.retrieve,
                 user_id=request.user_id,
                 query=request.query,
                 limit=5
@@ -1016,20 +1169,89 @@ class BrainOrchestrator:
 
         print("\n")
         print("========== 7. TOOL EXECUTION ==========")
-        emit("tool_executing")
+        if tool_call is not None:
+            emit("tool_executing")
 
         tool_result = None
+        image_search_data = None
 
         if tool_call is not None:
+            tool_name = tool_decision.tool_name
 
-            print("[INFO] Executing tool...")
+    # Explicit tool authorization mapping (default-deny)
+            if tool_name in {"calculator", "image_search"}:
+                required_capability = Capability.BASIC_TOOLS
+            elif tool_name == "web_search":
+                required_capability = Capability.TOOLS
+            else:
+                required_capability = None
 
-            tool_result = self.tool_pipeline.execute(
-                decision=tool_decision,
-                call=tool_call
+            if required_capability is None:
+                print(f"[TIER BLOCK] Unknown or unauthorized tool: {tool_name}")
+                tool_result = None
+
+            else:
+                workspace_mode = request.metadata.get("workspace_mode", "personal")
+
+                if workspace_mode == "guest":
+                    brain_tier = BrainTier.FREE
+                else:
+                    brain_tier_value = self.user_repository.get_brain_tier(
+                        request.user_id
+            )
+                    brain_tier = BrainTier(brain_tier_value)
+
+                entitlement = self.tier_entitlement_service.get_entitlement(brain_tier)
+
+                tool_requirement = CapabilityRequirement(
+                    capability=required_capability,
+                    confidence=tool_decision.confidence,
+        )
+
+                try:
+                    self.tier_entitlement_validator.validate(
+                       entitlement=entitlement,
+                       requirement=tool_requirement,
             )
 
-            print("Tool Result :", tool_result)
+                    print(f"[TIER ALLOW] {brain_tier.value} -> {tool_name}")
+
+                    print("[INFO] Executing tool...")
+                    tool_result = self.tool_pipeline.execute(
+                        decision=tool_decision,
+                        call=tool_call,
+            )
+
+                    print("Tool Result :", tool_result)
+
+                except TierEntitlementError as exc:
+                    print(f"[TIER BLOCK] {brain_tier.value} -> {tool_name}: {exc}")
+                    tool_result = None
+            # =================================================
+            # IMAGE SEARCH EVENT
+            # =================================================
+
+            if (
+                tool_result is not None
+                and tool_result.executed
+                and tool_result.decision.tool_name == "image_search"
+                and tool_result.result is not None
+                and tool_result.result.success
+            ):
+                image_output = tool_result.result.output
+
+                if (
+                    isinstance(image_output, dict)
+                    and isinstance(image_output.get("images"), list)
+                    and image_output["images"]
+                    
+                ):
+                    image_search_data = image_output
+                    if on_images:
+                        try:                       
+                            on_images(image_output)
+                        except Exception as exc:
+                            print("[IMAGE SEARCH CALLBACK ERROR]", exc)
 
         else:
 
@@ -1080,7 +1302,7 @@ class BrainOrchestrator:
 
 
 
-                # =================================================
+        # =================================================
         # 9.1 MODEL ROUTING
         # =================================================
 
@@ -1091,6 +1313,7 @@ class BrainOrchestrator:
             self.capability_resolver.resolve(
                 analysis=analysis,
                 intent=intent,
+                tool_name=None,
             )
         )
 
@@ -1193,7 +1416,10 @@ class BrainOrchestrator:
 
         print("\n")
         print("========== 10. MEMORY ENGINE ==========")
-        emit("memorizing")
+        if "memory" in routes and workspace_mode == "personal":
+            emit("memorizing")
+        else:
+            print("[SKIP] Memory route not selected")
 
         if (
             "memory" in routes
@@ -1264,8 +1490,7 @@ class BrainOrchestrator:
         print("Core Identity :")
         print(core_identity)
 
-        print("========================================")
-        print("SUMMARY_TEST_001")
+       
         # =================================================
         # 12. BUILD CONTEXT
         # =================================================
@@ -1501,7 +1726,8 @@ class BrainOrchestrator:
 
         print("\n")
         print("========== 17. REASONING ENGINE ==========")
-        emit("reasoning")
+        if intent.requires_reasoning:
+            emit("reasoning")
 
         reasoning_result = None
 
@@ -1516,6 +1742,7 @@ class BrainOrchestrator:
                     language_policy=language_policy
                 )
             )
+            
 
             print("\nReasoning Strategy   :")
             print(reasoning_result.strategy)
@@ -1534,7 +1761,9 @@ class BrainOrchestrator:
 
         print("==========================================")
 
-               # =================================================
+
+       
+        # =================================================
         # 18. CHAT ENGINE [TRUE PARALLEL - 0 SEC START]
         # =================================================
 
@@ -1542,16 +1771,17 @@ class BrainOrchestrator:
         print("========== 18. CHAT ENGINE [TRUE PARALLEL] ==========")
 
         full_response_parts = []
-        visual_service = VisualIntelligenceService(selected_chat_engine)
-        request_context = LLMRequestContext(
-            request_id=request.request_id,
-            user_id=request.user_id,
-            brain_tier=brain_tier,
-        )
+        
 
-        # Visual generation runs after the complete assistant response exists.
-        emit("visualizing")
-
+        print(
+            f"[LATENCY] Reached ChatEngine after "
+            f"{time.perf_counter() - stream_started_at:.3f}s "
+            f"(orchestrator elapsed)"
+)       
+        print(
+            f"[LATENCY] Orchestrator pre-ChatEngine: "
+            f"{time.perf_counter() - stream_started_at:.3f}s"
+)
         print("[INFO] Starting ChatEngine stream...")
 
         for chunk in selected_chat_engine.execute_stream(
@@ -1562,26 +1792,18 @@ class BrainOrchestrator:
             tool_result=tool_result,
             language_policy=language_policy,
             brain_tier=brain_tier,
+            attachments=getattr(request, "attachments", None),
+
         ):
             full_response_parts.append(chunk)
             yield chunk
 
         full_response = "".join(full_response_parts)
-        response_payload = build_response_payload(
-            text=full_response
-)
-
-        response_blocks = response_payload["response_blocks"]
         print("\n[OK] ChatEngine stream completed")
         print(f"Response length: {len(full_response)}")
         print("====================================")
 
-        # DO NOT JOIN - let it run in background, router handles it
-
-        # NOTE: We DO NOT join() visual_thread here.
-        # We let it run in background. API layer will handle it.
-        # This is the key for long-term non-blocking product.
-
+      
         # =================================================
         # 19. SAVE ASSISTANT RESPONSE
         # =================================================
@@ -1611,99 +1833,62 @@ class BrainOrchestrator:
 
         else:
 
+            # NEW - idi pettu
+            # 1. response_blocks build chey
+            blocks = []
+            if full_response:
+                blocks.append({
+                    "id": str(uuid4()),
+                    "type": "text",
+                    "content": full_response,
+    })
+
+            if image_search_data and image_search_data.get("images"):
+                blocks.append({
+                    "id": str(uuid4()),
+                    "type": "image_search",
+                    "imageSearch": {
+                    "query": request.query,
+                     "images": image_search_data.get("images", []),
+        },
+    })
+
+            response_blocks = {
+                "version": 2,
+                "blocks": blocks,
+}
+
             saved_assistant_message = (
                 self.conversation_service.save_assistant_message(
                     user_id=request.user_id,
                     content=full_response,
                     conversation_id=request.conversation_id,
-                    visual_data=None,  # Save with None first, don't block
-                    response_blocks=response_blocks,
-                )
-            )
+                    visual_data=None,  # image ni ikkada vaddu, duplicate avthadhi
+                    response_blocks=response_blocks,  # ✅ ikkada save cheyali
+    )
+)
 
             print("[OK] Assistant response saved")
 
             if request.conversation_id:
-                summary_result = (
+                   print("[STREAM DEBUG] BEFORE CONVERSATION SUMMARY")
+                
                    self.conversation_summary_orchestrator.summarize_if_needed(
                        conversation_id=request.conversation_id,
                        user_id=request.user_id,
                    )
-                )
-                if summary_result is not None:
-                    self.conversation_service.commit()
+                   print("[STREAM DEBUG] AFTER CONVERSATION SUMMARY")
+                
+                
+            self.conversation_service.commit()
+            print("[STREAM DEBUG] AFTER DATABASE COMMIT")
+            print("[OK] Conversation transaction committed")
 
         print("===================================================")
         print("\n")
         print("=" * 70)
 
-        # =================================================
-        # 19A. GENERATE AND PERSIST VISUALS
-        # =================================================
-        if on_visual is not None and full_response.strip():
-            try:
-                visual_payloads = visual_service.generate_multi(
-                    request.query,
-                    full_response,
-                    request_context,
-                )
-
-                if visual_payloads:
-                    if (
-                        workspace_mode not in ("private", "guest")
-                        and request.conversation_id
-                        and saved_assistant_message is not None
-                    ):
-                        visual_block = make_visual_block(
-                            visual_payloads[0]
-                        )
-
-                        if visual_block:
-                            ordered_blocks = [
-                                *response_blocks["blocks"],
-                                visual_block,
-                            ]
-
-                            updated_payload = build_response_payload(
-                                blocks=ordered_blocks
-                            )
-
-                            persisted = (
-                                self.conversation_service.update_assistant_response(
-                                    user_id=request.user_id,
-                                    message_id=saved_assistant_message.message_id,
-                                    content=updated_payload["content"],
-                                    response_blocks=updated_payload["response_blocks"],
-                                    visual_data=updated_payload["visual_data"],
-                                )
-                            )
-
-                            if not persisted:
-                                print(
-                                    "[VISUAL WARNING] Visual generated, "
-                                    "but response block persistence failed."
-                                )
-                            else:
-                                self.conversation_service.commit()
-                                print("[VISUAL] Response blocks committed successfully.")
-
-
-                    on_visual(visual_payloads)
-
-                    print(
-                        f"[VISUAL] Emitted {len(visual_payloads)} visual payload(s)"
-                    )
-
-
-            except Exception as exc:
-                print(
-                    f"[VISUAL ERROR] Generation or persistence failed: {exc}"
-                )
-
-        print("              BRAIN STREAM COMPLETE")
-        print("=" * 70)
-        print("\n")
-
+        
     # =====================================================
     # GET CONVERSATION
     # =====================================================

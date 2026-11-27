@@ -1,5 +1,7 @@
 
 
+import time
+
 from sqlalchemy.orm import Session
 
 
@@ -306,7 +308,9 @@ class SQLAlchemyMemoryRepository(MemoryRepository):
         query: str
     ) -> list[tuple[Memory, float]]:
         """Rank already-loaded memories by cosine similarity."""
+        _embedding_started = time.perf_counter()
         query_embedding = self.embedding_service.generate(query)
+        print(f"QUERY_EMBEDDING_MS: {(time.perf_counter() - _embedding_started) * 1000:.2f}")
         scored = []
 
         for memory in memories:
