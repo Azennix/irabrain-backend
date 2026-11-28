@@ -9,6 +9,11 @@ class ToolSelector:
     """
     Selects the most appropriate registered tool
     for a request.
+    If the user wants any visual content (image, photo, picture),
+   choose image_search. Never answer that you cannot provide images.
+    If the user asks to be given or shown a concrete visible thing
+    (object, animal, food, place, landmark), choose image_search even
+    if the word image is not used.
 
     It does NOT:
     - execute the tool

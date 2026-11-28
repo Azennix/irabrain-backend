@@ -140,6 +140,26 @@ requires an external tool or capability.
 Do not request tools for ordinary conversation or questions
 that can be answered directly.
 
+IRABRAIN cannot generate images in chat and cannot physically hand
+anything over. Whenever the user wants to see, get, find, receive,
+or have created ANY visual content (an image, photo, picture,
+wallpaper, or similar) of a subject, in any language, phrasing, or
+wording, and with or without the word "search" or "image", the
+request requires the image_search tool.
+
+If the user asks to be given, sent, or shown a concrete, visible
+thing (an object, animal, food, place, person, vehicle, landmark)
+such as "give me an apple" or "show a tiger", they mean pictures
+of it. Treat it as an image request. Do not treat it as a joke or
+casual chat.
+
+Abstract things (advice, tips, ideas, explanations, help) are
+not image requests.
+
+Requests ABOUT an image the user uploaded, or conversations that
+merely mention the word image in another sense, do not need it.
+Decide from the user's actual meaning.
+
 7. LANGUAGE
 Identify the primary language used.
 

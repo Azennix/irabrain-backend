@@ -20,11 +20,17 @@ class ImageSearchTool(BaseTool):
 
     @property
     def description(self) -> str:
-        return (
-            "Searches the internet for real images and photographs. "
-            "Use this tool when the user requests pictures, photos, "
-            "visual references, or image results. This tool retrieves "
-            "existing images and does not generate new images."
+            return (
+            "Finds real images from the web for any subject and shows them "
+            "as downloadable cards. Use this whenever the user wants to see, "
+            "get, or receive any image, photo, picture, or wallpaper of "
+            "anything, however the request is worded, including requests "
+            "Also use it when the user asks to be given or shown a "
+            "concrete visible thing, such as an object, animal, food, "
+            "or place, even without the word image. "
+            "to generate or create an image (IRABRAIN does not generate "
+            "images, so it searches instead). Do not use it when the user "
+            "uploaded an image and is asking about that image."
         )
 
     @property
@@ -33,15 +39,17 @@ class ImageSearchTool(BaseTool):
             name=self.name,
             description=self.description,
             parameters={
-                "query": {
+                                "query": {
                     "type": "string",
-                    "description": "What images to search for.",
+                    "description": (
+                        "Only the subject to search for, 1 to 5 words. "
+                        "Remove words like generate, give, show, create, "
+                        "image, photo, picture, please. "
+                        "Example: 'generate a golden retriever puppy image' "
+                        "becomes 'golden retriever puppy'."
+                        
+                    ),
                     "required": True,
-                },
-                "count": {
-                    "type": "integer",
-                    "description": "Number of images requested.",
-                    "required": False,
                 },
             },
         )
