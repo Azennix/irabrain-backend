@@ -9,9 +9,7 @@ class CapabilityResolver:
         "image_search",
     }
 
-    ADVANCED_TOOL_NAMES = {
-        "web_search",
-    }
+    ADVANCED_TOOL_NAMES = set()  # reserved for future advanced tools
 
     @staticmethod
     def resolve(
@@ -40,6 +38,14 @@ class CapabilityResolver:
             if tool_name in CapabilityResolver.BASIC_TOOL_NAMES:
                 return CapabilityRequirement(
                     capability=Capability.BASIC_TOOLS,
+                    confidence=intent.confidence,
+                )
+
+            # Explicitly recognized advanced tools
+                        # Web search has its own capability
+            if tool_name == "web_search":
+                return CapabilityRequirement(
+                    capability=Capability.WEB_SEARCH,
                     confidence=intent.confidence,
                 )
 

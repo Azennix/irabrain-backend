@@ -94,7 +94,7 @@ from brain.tier.capacity.repository import (
 )
 from brain.tier.capabilities import Capability
 from brain.tier.capability_requirement import CapabilityRequirement
-
+from brain.tier.capability_policy import CapabilityPolicy
 
 
 from brain.context.context_model import Context
@@ -1169,11 +1169,12 @@ class BrainOrchestrator:
 
         print("\n")
         print("========== 7. TOOL EXECUTION ==========")
-        if tool_call is not None:
+        if tool_call is not None and tool_decision.tool_name != "web_search":
             emit("tool_executing")
 
         tool_result = None
         image_search_data = None
+        tool_block_message = None
 
         if tool_call is not None:
             tool_name = tool_decision.tool_name
@@ -1182,7 +1183,7 @@ class BrainOrchestrator:
             if tool_name in {"calculator", "image_search"}:
                 required_capability = Capability.BASIC_TOOLS
             elif tool_name == "web_search":
-                required_capability = Capability.TOOLS
+                required_capability = Capability.WEB_SEARCH
             else:
                 required_capability = None
 
@@ -1215,6 +1216,8 @@ class BrainOrchestrator:
             )
 
                     print(f"[TIER ALLOW] {brain_tier.value} -> {tool_name}")
+                    if tool_name == "web_search":
+                        emit("web_searching")
 
                     print("[INFO] Executing tool...")
                     tool_result = self.tool_pipeline.execute(
@@ -1227,6 +1230,29 @@ class BrainOrchestrator:
                 except TierEntitlementError as exc:
                     print(f"[TIER BLOCK] {brain_tier.value} -> {tool_name}: {exc}")
                     tool_result = None
+
+                    if tool_name == "web_search":
+                        min_tier = CapabilityPolicy.minimum_tier_for(
+                            Capability.WEB_SEARCH
+                        )
+                        min_tier_name = (
+                            min_tier.name.replace("_", " ").title()
+                            if min_tier
+                            else "a higher"
+                        )
+
+                        if workspace_mode == "guest":
+                            tool_block_message = (
+                                "Live web search isn't available in guest mode. "
+                                "Log in and upgrade to the "
+                                f"{min_tier_name} Brain tier to search the web."
+                            )
+                        else:
+                            tool_block_message = (
+                                "Live web search is available from the "
+                                f"{min_tier_name} Brain tier. "
+                                "Upgrade your Brain tier to search the web."
+                            )
             # =================================================
             # IMAGE SEARCH EVENT
             # =================================================
@@ -1258,6 +1284,43 @@ class BrainOrchestrator:
             print("[INFO] Tool execution skipped")
 
         print("=======================================")
+        # Tier blocked the tool: reply with an upgrade message
+        # and stop here (no LLM call, no Brain Units used).
+        if tool_block_message:
+            yield tool_block_message
+
+            if workspace_mode == "private":
+                self.private_session_service.add_message(
+                    session_id=request.session_id,
+                    role="assistant",
+                    content=tool_block_message,
+                )
+            elif workspace_mode == "guest":
+                self.guest_session_service.add_message(
+                    session_id=request.session_id,
+                    role="assistant",
+                    content=tool_block_message,
+                )
+            else:
+                self.conversation_service.save_assistant_message(
+                    user_id=request.user_id,
+                    content=tool_block_message,
+                    conversation_id=request.conversation_id,
+                    visual_data=None,
+                    response_blocks={
+                        "version": 2,
+                        "blocks": [
+                            {
+                                "id": str(uuid4()),
+                                "type": "text",
+                                "content": tool_block_message,
+                            }
+                        ],
+                    },
+                )
+                self.conversation_service.commit()
+
+            return
 
         # =================================================
         # 8. LANGUAGE

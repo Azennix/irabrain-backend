@@ -21,6 +21,7 @@ class Capability(str, Enum):
     DOCUMENT_ANALYSIS = "document_analysis"
     
     BASIC_TOOLS = "basic_tools"
+    WEB_SEARCH = "web_search"
     TOOLS = "tools"
     BROWSER = "browser"
     COMPUTER_USE = "computer_use"

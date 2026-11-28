@@ -21,6 +21,7 @@ class CapabilityPolicy:
     _STARTER = _FREE | {
         Capability.REASONING,
         Capability.BASIC_TOOLS,
+        Capability.WEB_SEARCH,
 
     }
 
@@ -30,6 +31,8 @@ class CapabilityPolicy:
         Capability.DOCUMENT_ANALYSIS,
         Capability.LARGE_CONTEXT,
         Capability.BASIC_TOOLS,
+        Capability.WEB_SEARCH,
+
 
     }
 
@@ -38,12 +41,14 @@ class CapabilityPolicy:
         Capability.DEEP_REASONING,
         Capability.CODING,
         Capability.BASIC_TOOLS,
+        Capability.WEB_SEARCH,
     }
 
     # THALAMUS: publish (multi-page sites, GitHub publish, live link)
     _THALAMUS = _BRAIN_ORION | {
         Capability.ADVANCED_CODING,
         Capability.TOOLS,
+        Capability.WEB_SEARCH,
         
     }
 
@@ -53,6 +58,7 @@ class CapabilityPolicy:
         Capability.RESEARCH,
         Capability.VISION,
         Capability.IMAGE_GENERATION,
+        Capability.WEB_SEARCH,
     }
 
     # IRAOS: not in V1. Not granted to any tier yet.
